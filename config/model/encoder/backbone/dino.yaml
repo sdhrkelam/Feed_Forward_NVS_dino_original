@@ -1,0 +1,18 @@
+_target_: src.model.encoder.backbone.backbone_dino.BackboneDino
+
+name: dino
+
+# For DINOv2 (HuggingFace):
+model: "facebook/dinov2-base"
+use_dinov2: true
+d_out: 768
+frozen: false
+use_features: true
+use_registers: false
+patch_size: 14
+intermediate_layer_idx: [3, 6, 9, 11]
+
+# For old DINO (torch.hub) - uncomment to use:
+# model: "dino_vits16"
+# use_dinov2: false
+# d_out: 768

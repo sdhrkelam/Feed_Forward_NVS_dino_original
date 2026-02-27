@@ -1,0 +1,76 @@
+#!/bin/bash
+ 
+#SBATCH --job-name=Anys
+#SBATCH --time=36:00:00
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=64GB
+#SBATCH --partition=ada
+#SBATCH --gres=gpu:ADA6000:1
+
+#SBATCH --output=/storage/users/rajivs/sudheerbabu/2026/Feb/out/output_Train_GH_5.log
+#SBATCH --error=/storage/users/rajivs/sudheerbabu/2026/Feb/out/error_Train_GH_5.log
+
+#SBATCH --chdir=/storage/users/rajivs/sudheerbabu/2026/Feb/Feed_Forward_NVS_original
+
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export WANDB_API_KEY=2de8ffb8f84b2f998b6c531f3cd3bae9f349b5a2
+
+module load /apps/modulefiles/cuda/cuda12.1
+source $HOME/miniconda3/etc/profile.d/conda.sh
+conda activate anysplat
+
+export LD_LIBRARY_PATH=/home/rajivs/sudheerbabu/miniconda3/envs/anysplat/lib:$LD_LIBRARY_PATH
+export LIBRARY_PATH=/home/rajivs/sudheerbabu/miniconda3/envs/anysplat/lib:$LIBRARY_PATH
+export CUDA_HOME=/storage/users/rajivs/sudheerbabu/2026/Feb/Feed_Forward_NVS_original
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+export CUDA_LAUNCH_BLOCKING=1
+
+nvcc --version || echo "nvcc not found"
+ls $CUDA_HOME/include/cuda_runtime.h || echo "cuda_runtime.h not found"
+python -c "import torch; print(torch.cuda.is_available())"
+
+# list scenes explicitly or use a range
+# scenes=(45 46 47 48 49 50)   # change/add scene numbers
+# scenes=(1)   # change/add scene numbers
+# or use sequence: 
+# scenes=($(seq 7 50))
+# scenes=($(seq 1 10))
+scenes=(5)
+
+for s in "${scenes[@]}"; do
+    echo "Starting scene $s"
+    python src/main.py \
+        +experiment=dl3dv \
+        trainer.num_nodes=1 \
+        dataset.dl3dv.view_sampler.num_context_views=3 \
+        dataset.dl3dv.view_sampler.num_target_views=3 \
+        dataset.dl3dv.view_sampler.use_fixed_indices=true \
+        dataset.dl3dv.fixed_context_indices=[0,4,8] \
+        dataset.dl3dv.fixed_target_indices=[2,5,6] \
+        dataset.dl3dv.roots=[/storage/users/rajivs/sudheerbabu/Models_Nov/1/2/dataset/dl3dv-50-scenes/scene${s}] \
+        dataset.dl3dv.augment=false \
+        dataset.dl3dv.intr_augment=false \
+        dataset.dl3dv.input_image_shape=[448,448] \
+        model.encoder.distill=true \
+        dataset.dl3dv.view_sampler.max_img_per_gpu=3 \
+        wandb.mode=online \
+        hydra.run.dir=output_Train_all_dinov2/FA_mse_Train_all_${s}_048 \
+        wandb.project=anysplat_Train_all \
+        model.encoder.pretrained_features=false \
+        model.encoder.freeze_aggregator=false \
+        model.encoder.freeze_backbone=false \
+        optimizer.warm_up_steps=1000 \
+        model.encoder.freeze_module=None \
+        model.encoder.save_feats=false \
+        model.encoder.comp_aggregator=false \
+        model.encoder.voxelize=true \
+        model.encoder.freeze_heads=false \
+        checkpointing.save_top_k=1
+    # python src/eval_nvs.py \
+    #     --data_dir /storage/users/rajivs/sudheerbabu/Models_Nov/1/2/dataset/dl3dv-50-scenes/scene${s}/scene${s}/images_4 \
+    #     --checkpoint /storage/users/rajivs/sudheerbabu/2026/Feb/Feed_Forward_NVS_original/output_Train_GH_dinov2/FA_mse_Train_GH_${s}_0816/checkpoints/epoch_4999-step_5000.ckpt \
+    #     --ctx_indices "0,8,16" --tgt_indices "4,5,10,12" --llffhold 8 \
+    #     --output_path /storage/users/rajivs/sudheerbabu/2026/Feb/Feed_Forward_NVS_original/output_Train_GH_dinov2/all_scenes_tester/eval_scene${s}_train_0816
+    echo "Finished scene $s"
+done
